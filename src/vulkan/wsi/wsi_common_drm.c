@@ -204,6 +204,12 @@ wsi_signal_dma_buf_from_semaphore(const struct wsi_swapchain *chain,
    if (result != VK_SUCCESS)
       return result;
 
+   /* A SYNC_FD of -1 means the payload is already signaled (e.g. pvr services
+    * DDK 1.11, which cannot create software fences): nothing to attach.
+    */
+   if (sync_file_fd < 0)
+      return VK_SUCCESS;
+
    result = wsi_dma_buf_import_sync_file(image->dma_buf_fd, sync_file_fd);
    close(sync_file_fd);
    return result;
