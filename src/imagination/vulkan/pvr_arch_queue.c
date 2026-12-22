@@ -950,7 +950,7 @@ static VkResult pvr_process_queue_signals(struct pvr_queue *queue,
                                           struct vk_sync_signal *signals,
                                           uint32_t signal_count)
 {
-   struct vk_sync_wait signal_waits[PVR_JOB_TYPE_MAX];
+   struct vk_sync_wait signal_waits[2 * PVR_JOB_TYPE_MAX];
    struct pvr_device *device = queue->device;
    VkResult result;
 
@@ -959,6 +959,22 @@ static VkResult pvr_process_queue_signals(struct pvr_queue *queue,
       const enum pvr_pipeline_stage_bits signal_stage_src =
          pvr_stage_mask_src(signal->stage_mask);
       uint32_t wait_count = 0;
+
+      /* Signals happen after the submit's waits. Waits no job has consumed
+       * yet (e.g. a submit without command buffers, as WSI uses to turn the
+       * app's semaphore into the present semaphore) are only held in
+       * next_job_wait_sync, so the signal has to include them too.
+       */
+      for (uint32_t i = 0; i < PVR_JOB_TYPE_MAX; i++) {
+         if (!queue->next_job_wait_sync[i])
+            continue;
+
+         signal_waits[wait_count++] = (struct vk_sync_wait){
+            .sync = queue->next_job_wait_sync[i],
+            .stage_mask = ~(VkPipelineStageFlags2)0,
+            .wait_value = 0,
+         };
+      }
 
       for (uint32_t i = 0; i < PVR_JOB_TYPE_MAX; i++) {
          /* Exception for query jobs since that's something internal,
