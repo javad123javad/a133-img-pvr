@@ -129,6 +129,9 @@ struct pvr_srv_winsys_bo {
    bool is_display_buffer;
    uint32_t handle;
    uint64_t flags;
+
+   /* The one dma-buf of this buffer, -1 until it is imported or exported. */
+   int dmabuf_fd;
 };
 
 struct pvr_srv_winsys_vma {

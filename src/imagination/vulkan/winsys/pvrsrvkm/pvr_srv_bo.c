@@ -38,6 +38,7 @@
 #include "util/u_atomic.h"
 #include "util/bitscan.h"
 #include "util/macros.h"
+#include "util/os_file.h"
 #include "util/u_math.h"
 #include "vk_alloc.h"
 #include "vk_log.h"
@@ -108,6 +109,9 @@ static void buffer_release(struct pvr_srv_winsys_bo *srv_bo)
    if (p_atomic_dec_return(&srv_bo->ref_count) != 0)
       return;
 
+   if (srv_bo->dmabuf_fd >= 0)
+      close(srv_bo->dmabuf_fd);
+
    ws = srv_bo->base.ws;
    pvr_srv_free_pmr(ws->render_fd, srv_bo->pmr);
 
@@ -172,6 +176,7 @@ VkResult pvr_srv_winsys_buffer_create(struct pvr_winsys *ws,
    if (!srv_bo)
       return vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
 
+   srv_bo->dmabuf_fd = -1;
    srv_bo->is_display_buffer = (type == PVR_WINSYS_BO_TYPE_DISPLAY);
    if (srv_bo->is_display_buffer) {
       result = pvr_srv_alloc_display_pmr(srv_ws,
@@ -255,6 +260,12 @@ pvr_srv_winsys_buffer_create_from_fd(struct pvr_winsys *ws,
 
    assert(aligment_out == ws->page_size);
 
+   srv_bo->dmabuf_fd = os_dupfd_cloexec(fd);
+   if (srv_bo->dmabuf_fd < 0) {
+      result = vk_error(NULL, VK_ERROR_TOO_MANY_OBJECTS);
+      goto err_free_pmr;
+   }
+
    srv_bo->base.ws = ws;
    srv_bo->base.size = size_out;
    srv_bo->base.is_imported = true;
@@ -265,6 +276,9 @@ pvr_srv_winsys_buffer_create_from_fd(struct pvr_winsys *ws,
    *bo_out = &srv_bo->base;
 
    return VK_SUCCESS;
+
+err_free_pmr:
+   pvr_srv_free_pmr(ws->render_fd, srv_bo->pmr);
 
 err_vk_free_srv_bo:
    vk_free(ws->alloc, srv_bo);
@@ -286,8 +300,30 @@ VkResult pvr_srv_winsys_buffer_get_fd(struct pvr_winsys_bo *bo,
    struct pvr_winsys *ws = bo->ws;
    int ret;
 
-   if (!srv_bo->is_display_buffer)
-      return pvr_srv_physmem_export_dmabuf(ws->render_fd, srv_bo->pmr, fd_out);
+   if (!srv_bo->is_display_buffer) {
+      /* The kernel driver makes a new dma-buf, with its own fences, for every
+       * export, even for an imported buffer. Implicit sync needs everyone to
+       * use the same one, so keep it.
+       */
+      if (p_atomic_read(&srv_bo->dmabuf_fd) < 0) {
+         VkResult result;
+         int fd;
+
+         result =
+            pvr_srv_physmem_export_dmabuf(ws->render_fd, srv_bo->pmr, &fd);
+         if (result != VK_SUCCESS)
+            return result;
+
+         if (p_atomic_cmpxchg(&srv_bo->dmabuf_fd, -1, fd) != -1)
+            close(fd);
+      }
+
+      *fd_out = os_dupfd_cloexec(srv_bo->dmabuf_fd);
+      if (*fd_out < 0)
+         return vk_error(NULL, VK_ERROR_TOO_MANY_OBJECTS);
+
+      return VK_SUCCESS;
+   }
 
    /* For display buffers, export using saved buffer handle */
    ret = drmPrimeHandleToFD(ws->display_fd, srv_bo->handle, DRM_CLOEXEC | DRM_RDWR, fd_out);
