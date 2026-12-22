@@ -4270,6 +4270,28 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
    return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
 }
 
+/* A render pass's VK_SUBPASS_EXTERNAL dependency, issued as a pipeline barrier
+ * outside the pass. Only the stage masks matter to the barrier code.
+ */
+static void pvr_cmd_external_dep_barrier(VkCommandBuffer commandBuffer,
+                                         VkPipelineStageFlags2 src_stages,
+                                         VkPipelineStageFlags2 dst_stages)
+{
+   const VkMemoryBarrier2 barrier = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+      .srcStageMask = src_stages,
+      .dstStageMask = dst_stages,
+   };
+   const VkDependencyInfo info = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+      .memoryBarrierCount = 1,
+      .pMemoryBarriers = &barrier,
+   };
+
+   if (src_stages && dst_stages)
+      PVR_PER_ARCH(CmdPipelineBarrier2)(commandBuffer, &info);
+}
+
 void PVR_PER_ARCH(CmdBeginRenderPass2)(
    VkCommandBuffer commandBuffer,
    const VkRenderPassBeginInfo *pRenderPassBeginInfo,
@@ -4288,6 +4310,12 @@ void PVR_PER_ARCH(CmdBeginRenderPass2)(
 
    assert(!state->render_pass_info.pass);
    assert(cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+
+   pvr_cmd_external_dep_barrier(commandBuffer,
+                                pass->ext_in_src_stages,
+                                pass->ext_in_dst_stages);
+   if (vk_command_buffer_has_error(&cmd_buffer->vk))
+      return;
 
    /* FIXME: Create a separate function for everything using pass->subpasses,
     * look at cmd_buffer_begin_subpass() for example. */
@@ -9703,6 +9731,7 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(pvr_cmd_buffer, cmd_buffer, commandBuffer);
    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+   const struct pvr_render_pass *pass;
    struct pvr_image_view **attachments;
    VkClearValue *clear_values;
    VkResult result;
@@ -9711,6 +9740,8 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
 
    assert(state->render_pass_info.pass);
    assert(state->render_pass_info.framebuffer);
+
+   pass = state->render_pass_info.pass;
 
    result = pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
    if (result != VK_SUCCESS)
@@ -9729,6 +9760,11 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
 
    state->render_pass_info.attachments = attachments;
    state->render_pass_info.clear_values = clear_values;
+
+   /* Outside the pass now, so this orders later jobs after its fragment job. */
+   pvr_cmd_external_dep_barrier(commandBuffer,
+                                pass->ext_out_src_stages,
+                                pass->ext_out_dst_stages);
 }
 
 static VkResult

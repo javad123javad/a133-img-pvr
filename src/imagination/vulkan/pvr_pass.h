@@ -125,6 +125,15 @@ struct pvr_render_pass {
     * pvr_render_pass::multiview_enabled.
     */
    bool multiview_enabled;
+
+   /* Stage masks of the VK_SUBPASS_EXTERNAL dependencies. They become pipeline
+    * barriers when the pass begins (ext_in_*) and ends (ext_out_*): without
+    * them a transfer after the pass is not ordered after its fragment job.
+    */
+   VkPipelineStageFlags2 ext_in_src_stages;
+   VkPipelineStageFlags2 ext_in_dst_stages;
+   VkPipelineStageFlags2 ext_out_src_stages;
+   VkPipelineStageFlags2 ext_out_dst_stages;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_render_pass,

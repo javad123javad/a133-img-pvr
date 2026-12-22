@@ -44,6 +44,7 @@
 #include "vk_log.h"
 #include "vk_render_pass.h"
 #include "vk_util.h"
+#include "vk_util.h"
 
 static inline bool pvr_subpass_has_msaa_input_attachment(
    struct pvr_render_subpass *subpass,
@@ -749,6 +750,29 @@ err_return:
    return result;
 }
 
+static void
+pvr_render_pass_add_external_dep(struct pvr_render_pass *pass,
+                                 const VkSubpassDependency2 *dep)
+{
+   const VkMemoryBarrier2 *barrier =
+      vk_find_struct_const(dep->pNext, MEMORY_BARRIER_2);
+   const VkPipelineStageFlags2 src =
+      barrier ? barrier->srcStageMask : dep->srcStageMask;
+   const VkPipelineStageFlags2 dst =
+      barrier ? barrier->dstStageMask : dep->dstStageMask;
+
+   if (dep->srcSubpass == VK_SUBPASS_EXTERNAL &&
+       dep->dstSubpass != VK_SUBPASS_EXTERNAL) {
+      /* Applied when the pass begins, which also covers later subpasses. */
+      pass->ext_in_src_stages |= src;
+      pass->ext_in_dst_stages |= dst;
+   } else if (dep->dstSubpass == VK_SUBPASS_EXTERNAL &&
+              dep->srcSubpass != VK_SUBPASS_EXTERNAL) {
+      pass->ext_out_src_stages |= src;
+      pass->ext_out_dst_stages |= dst;
+   }
+}
+
 VkResult
 PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
                                 const VkRenderPassCreateInfo2 *pCreateInfo,
@@ -864,6 +888,8 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    /* Count how many dependencies each subpass has. */
    for (uint32_t i = 0; i < pCreateInfo->dependencyCount; i++) {
       const VkSubpassDependency2 *dep = &pCreateInfo->pDependencies[i];
+
+      pvr_render_pass_add_external_dep(pass, dep);
 
       if (dep->srcSubpass != VK_SUBPASS_EXTERNAL &&
           dep->dstSubpass != VK_SUBPASS_EXTERNAL &&
