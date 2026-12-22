@@ -1121,6 +1121,17 @@ static void pvr_frag_state_stream_init(struct pvr_render_ctx *ctx,
        *  - zload_format is set to a sensible default above, and
        *  - job->depth_clear_value is set to a sensible default in that case.
        */
+
+      /* XCLIPSE: cores with the simple parameter format v1 (GE8300/GE8320)
+       * take a float for every depth format. An integer reads as a depth of
+       * almost 0 there.
+       */
+      if (PVR_HAS_FEATURE(dev_info, roguexe) &&
+          PVR_GET_FEATURE_VALUE(dev_info,
+                                simple_parameter_format_version,
+                                0) == 1)
+         zload_format = ROGUE_CR_ZLS_FORMAT_TYPE_F32Z;
+
       switch (zload_format) {
       case ROGUE_CR_ZLS_FORMAT_TYPE_F32Z:
       case ROGUE_CR_ZLS_FORMAT_TYPE_F64Z:
