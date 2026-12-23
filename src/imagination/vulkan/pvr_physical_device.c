@@ -198,7 +198,10 @@ static void pvr_physical_device_get_supported_extensions(
       .KHR_workgroup_memory_explicit_layout = true,
       .KHR_zero_initialize_workgroup_memory = true,
       .EXT_border_color_swizzle = true,
-      .EXT_color_write_enable = true,
+      /* Not exposed: zink always makes it dynamic, and then every fragment
+       * shader has to read back the framebuffer.
+       */
+      .EXT_color_write_enable = false,
       .EXT_custom_border_color = true,
       .EXT_debug_marker = true,
       .EXT_depth_clamp_zero_one = true,
@@ -423,7 +426,7 @@ static void pvr_physical_device_get_supported_features(
       .uniformBufferStandardLayout = true,
 
       /* VK_EXT_color_write_enable */
-      .colorWriteEnable = true,
+      .colorWriteEnable = false,
 
       /* Vulkan 1.3 / VK_EXT_extended_dynamic_state */
       .extendedDynamicState = true,
@@ -478,7 +481,8 @@ static void pvr_physical_device_get_supported_features(
 
       /* VK_EXT_image_2d_view_of_3d */
       .image2DViewOf3D = true,
-      .sampler2DViewOf3D = true,
+      /* Costs every 2D texture read a 3D lookup with a separate slice number. */
+      .sampler2DViewOf3D = false,
 
       /* VK_EXT_image_sliced_view_of_3d */
       .imageSlicedViewOf3D = true,

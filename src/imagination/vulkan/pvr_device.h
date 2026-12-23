@@ -150,6 +150,8 @@ struct pvr_device {
    struct {
       struct pvr_bo *zero_bo;
       struct pvr_bo *null_bo;
+      /* 1x1 texture that reads as zero. */
+      struct pvr_image_descriptor image;
    } null_state;
 
    struct pvr_border_color_table *border_color_table;

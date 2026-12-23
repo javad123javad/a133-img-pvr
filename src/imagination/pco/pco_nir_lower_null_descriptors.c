@@ -10,6 +10,39 @@
 #include "compiler/nir/nir_builder.h"
 #include "pco_internal.h"
 
+/**
+ * \brief Whether an instruction gives the right result with a null descriptor
+ * without checking for it. Null combined image/samplers point at a texture that
+ * reads as zero, null buffers at a page of zeros (PCO_NULL_BUFFER_SIZE).
+ */
+static bool null_reads_zero(nir_instr *instr)
+{
+   if (instr->type == nir_instr_type_tex) {
+      nir_tex_instr *tex = nir_instr_as_tex(instr);
+      return !nir_tex_instr_is_query(tex) &&
+             tex->sampler_dim != GLSL_SAMPLER_DIM_BUF;
+   }
+
+   if (instr->type == nir_instr_type_intrinsic) {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+
+      /* The size of a null buffer is stored as 0. */
+      if (intr->intrinsic == nir_intrinsic_get_ubo_size ||
+          intr->intrinsic == nir_intrinsic_get_ssbo_size)
+         return true;
+
+      if (intr->intrinsic != nir_intrinsic_load_ubo ||
+          !nir_src_is_const(intr->src[1]))
+         return false;
+
+      uint64_t end = nir_src_as_uint(intr->src[1]) +
+                     intr->def.num_components * (intr->def.bit_size / 8);
+      return end <= PCO_NULL_BUFFER_SIZE;
+   }
+
+   return false;
+}
+
 static nir_def *get_is_null(nir_builder *b,
                             nir_instr *instr,
                             nir_def **def,
@@ -17,6 +50,9 @@ static nir_def *get_is_null(nir_builder *b,
 {
    bool is_deref = false;
    *def = NULL;
+
+   if (null_reads_zero(instr))
+      return NULL;
 
    if (instr->type == nir_instr_type_intrinsic) {
       nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);

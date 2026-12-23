@@ -2459,6 +2459,13 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
 
    unsigned num_dwords = is_img_smp ? ROGUE_NUM_TEXSTATE_DWORDS : stride;
 
+   /* Null buffers have an address (see write_buffer()) but no size. */
+   if (!is_img_smp) {
+      assert(stride == 4);
+      sh_index += 2;
+      num_dwords = 1;
+   }
+
    if (is_dynidx) {
       dynidx_stride = pco_ref_new_ssa32(tctx->func);
       pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));

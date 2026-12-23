@@ -344,14 +344,17 @@ nir_intrinsic_instr *pco_emit_nir_smp(nir_builder *b, pco_smp_params *params)
       smp_flags.wrt = true;
    }
 
-   /* Pad out the rest of the data words. */
+   /* Pad out the data words to a valid vector size, but no further: undefs end
+    * up as register writes.
+    */
    assert(count <= NIR_MAX_VEC_COMPONENTS);
 
-   nir_def *undef = nir_undef(b, 1, 32);
-   for (unsigned c = count; c < ARRAY_SIZE(comps); ++c)
+   unsigned num_comps = nir_round_up_components(count);
+   nir_def *undef = num_comps > count ? nir_undef(b, 1, 32) : NULL;
+   for (unsigned c = count; c < num_comps; ++c)
       comps[c] = undef;
 
-   nir_def *smp_data = nir_vec(b, comps, ARRAY_SIZE(comps));
+   nir_def *smp_data = nir_vec(b, comps, num_comps);
 
    if (params->sample_coeffs) {
       assert(!params->sample_raw);
@@ -538,7 +541,7 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
          nir_vec2(b,
                   nir_umod_imm(b, tex_srcs[nir_tex_src_coord], 8192),
                   nir_udiv_imm(b, tex_srcs[nir_tex_src_coord], 8192));
-   } else if (data->common.image_2d_view_of_3d && tex->op != nir_texop_lod &&
+   } else if (data->common.sampler_2d_view_of_3d && tex->op != nir_texop_lod &&
               tex->sampler_dim == GLSL_SAMPLER_DIM_2D && !tex->is_array) {
       tex->sampler_dim = GLSL_SAMPLER_DIM_3D;
       params.sampler_dim = tex->sampler_dim;

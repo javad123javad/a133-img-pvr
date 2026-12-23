@@ -19,6 +19,25 @@
 #include "pvr_physical_device.h"
 #include "pvr_sampler.h"
 
+static const struct pvr_device *
+pvr_descriptor_set_device(const struct pvr_descriptor_set *set)
+{
+   return container_of(set->base.device, struct pvr_device, vk);
+}
+
+/* Null buffers read as zero without the shader having to check. They're
+ * recognised by their size.
+ */
+static struct pvr_buffer_descriptor
+null_buffer_descriptor(const struct pvr_descriptor_set *set)
+{
+   const struct pvr_device *device = pvr_descriptor_set_device(set);
+
+   return (struct pvr_buffer_descriptor){
+      .addr = device->null_state.zero_bo->vma->dev_addr.addr,
+   };
+}
+
 static void
 write_buffer(const struct pvr_descriptor_set *set,
              const VkDescriptorBufferInfo *buffer_info,
@@ -29,7 +48,9 @@ write_buffer(const struct pvr_descriptor_set *set,
    void *desc_mapping = (uint8_t *)set->mapping + desc_offset;
 
    if (buffer_info->buffer == VK_NULL_HANDLE) {
-      memset(desc_mapping, 0, sizeof(struct pvr_buffer_descriptor));
+      const struct pvr_buffer_descriptor null_desc =
+         null_buffer_descriptor(set);
+      memcpy(desc_mapping, &null_desc, sizeof(null_desc));
       return;
    }
 
@@ -61,7 +82,7 @@ write_dynamic_buffer(struct pvr_descriptor_set *set,
       &set->dynamic_buffers[desc_offset];
 
    if (buffer_info->buffer == VK_NULL_HANDLE) {
-      memset(desc_mapping, 0, sizeof(*desc_mapping));
+      *desc_mapping = null_buffer_descriptor(set);
       return;
    }
 
@@ -140,6 +161,8 @@ write_image_sampler(const struct pvr_descriptor_set *set,
                image_view->sampler_words[i];
          }
       }
+   } else {
+      image_sampler_desc.image = pvr_descriptor_set_device(set)->null_state.image;
    }
 
    memcpy(desc_mapping, &image_sampler_desc, sizeof(image_sampler_desc));
@@ -173,6 +196,13 @@ write_sampled_image(const struct pvr_descriptor_set *set,
 
    const unsigned desc_offset = binding->offset + (elem * binding->stride);
    void *desc_mapping = (uint8_t *)set->mapping + desc_offset;
+
+   if (!image_view) {
+      memcpy(desc_mapping,
+             &pvr_descriptor_set_device(set)->null_state.image,
+             sizeof(struct pvr_image_descriptor));
+      return;
+   }
 
    struct pvr_image_descriptor sampled_image_desc =
       image_view->image_state[PVR_TEXTURE_STATE_SAMPLE];
@@ -598,13 +628,15 @@ void PVR_PER_ARCH(push_descriptor_set_update)(
    struct pvr_descriptor_set_layout *layout,
    uint32_t descriptorWriteCount,
    const VkWriteDescriptorSet *pDescriptorWrites,
-   const struct pvr_device_info *dev_info)
+   struct pvr_device *device)
 {
+   const struct pvr_device_info *dev_info = &device->pdevice->dev_info;
    push_set->layout = layout;
    size_t set_size = sizeof(struct pvr_descriptor_set) + sizeof(struct pvr_buffer_descriptor);
    struct pvr_descriptor_set *set = (struct pvr_descriptor_set *)alloca(set_size);
 
    memset(set, 0, set_size);
+   set->base.device = &device->vk;
    set->layout = layout;
    set->size = layout->size;
    set->mapping = push_set->data;
@@ -714,8 +746,9 @@ void PVR_PER_ARCH(push_descriptor_set_update_template)(
    struct pvr_push_descriptor_set *push_set,
    struct pvr_descriptor_set_layout *layout,
    const VkPushDescriptorSetWithTemplateInfoKHR *info,
-   const struct pvr_device_info *dev_info)
+   struct pvr_device *device)
 {
+   const struct pvr_device_info *dev_info = &device->pdevice->dev_info;
    const void *pData = info->pData;
    VK_FROM_HANDLE(vk_descriptor_update_template,
                   template,
@@ -726,6 +759,7 @@ void PVR_PER_ARCH(push_descriptor_set_update_template)(
    struct pvr_descriptor_set *set = (struct pvr_descriptor_set *)alloca(set_size);
 
    memset(set, 0, set_size);
+   set->base.device = &device->vk;
    set->layout = layout;
    set->size = layout->size;
    set->mapping = push_set->data;

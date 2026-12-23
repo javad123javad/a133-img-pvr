@@ -499,11 +499,15 @@ static bool lower_sample_mask_out(nir_builder *b, nir_intrinsic_instr *intr, UNU
    return true;
 }
 
-bool pco_nir_lower_sample_mask_out(nir_shader *shader)
+bool pco_nir_lower_sample_mask_out(nir_shader *shader, bool sample_mask)
 {
    bool progress = nir_shader_intrinsics_pass(shader, lower_sample_mask_out, nir_metadata_control_flow, NULL);
    if (progress)
       return true;
+
+   /* No check needed if the API sample mask is known to have no effect. */
+   if (!sample_mask)
+      return false;
 
    /* If the sample check isn't present, then add one ourselves. */
    nir_builder b = nir_builder_at(
@@ -512,6 +516,31 @@ bool pco_nir_lower_sample_mask_out(nir_shader *shader)
    insert_sample_check(&b, NULL);
 
    return true;
+}
+
+static bool shader_can_discard(nir_shader *shader)
+{
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+
+            switch (nir_instr_as_intrinsic(instr)->intrinsic) {
+            case nir_intrinsic_demote:
+            case nir_intrinsic_demote_if:
+            case nir_intrinsic_terminate:
+            case nir_intrinsic_terminate_if:
+               return true;
+
+            default:
+               break;
+            }
+         }
+      }
+   }
+
+   return false;
 }
 
 static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
@@ -553,7 +582,13 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
 
    nir_def *undef = nir_undef(b, 1, 32);
 
-   nir_def *discard_cond = nir_is_helper_invocation(b, 1);
+   /* Without a discard there's nothing to feed back to the ISP, and the
+    * (much slower) punch-through pass type isn't needed.
+    */
+   nir_def *discard_cond =
+      shader_can_discard(shader) || state->depth_feedback_src
+         ? nir_is_helper_invocation(b, 1)
+         : NULL;
 
    /* Drop depth writes and discard cond if early fragment tests. */
    if (shader->info.fs.early_fragment_tests) {
@@ -814,7 +849,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
    /* TODO: instead of doing multiple passes, probably better to just cache all
     * the stores
     */
-   if (!shader->info.internal) {
+   if (!shader->info.internal && fs->meta_present.alpha_to_one) {
       progress |= nir_shader_intrinsics_pass(shader,
                                              lower_alpha_to_one,
                                              nir_metadata_control_flow,

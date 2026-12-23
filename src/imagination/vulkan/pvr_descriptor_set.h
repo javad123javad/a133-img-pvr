@@ -85,6 +85,8 @@ struct pvr_descriptor_set {
    struct pvr_buffer_descriptor dynamic_buffers[];
 };
 
+struct pvr_device;
+
 struct pvr_push_descriptor_set {
    struct pvr_descriptor_set_layout *layout;
    uint8_t data[PVR_MAX_PUSH_DESCRIPTORS * PVR_MAX_DESCRIPTOR_SIZE];      /* CPU-side descriptor blob */
@@ -125,13 +127,13 @@ void PVR_PER_ARCH(push_descriptor_set_update)(
    struct pvr_descriptor_set_layout *layout,
    uint32_t descriptorWriteCount,
    const VkWriteDescriptorSet *pDescriptorWrites,
-   const struct pvr_device_info *dev_info);
+   struct pvr_device *device);
 
 void PVR_PER_ARCH(push_descriptor_set_update_template)(
    struct pvr_push_descriptor_set *push_set,
    struct pvr_descriptor_set_layout *layout,
    const VkPushDescriptorSetWithTemplateInfoKHR *info,
-   const struct pvr_device_info *dev_info);
+   struct pvr_device *device);
 
 #endif
 

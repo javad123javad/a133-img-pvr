@@ -125,8 +125,12 @@ typedef struct _pco_fs_data {
       bool olchk_skip;
    } uses;
 
+   /** Checks that can't be resolved when the shader is compiled. */
    struct {
       bool color_write_enable;
+      bool alpha_to_one;
+      bool alpha_to_coverage;
+      bool sample_mask;
    } meta_present;
 } pco_fs_data;
 
@@ -138,6 +142,9 @@ typedef struct _pco_cs_data {
    bool zero_shmem;
    bool global_shmem;
 } pco_cs_data;
+
+/** Null buffer descriptors point at this many bytes of zeros. */
+#define PCO_NULL_BUFFER_SIZE 16384U
 
 /** PCO image descriptor metadata. */
 enum pco_image_meta {
@@ -231,6 +238,7 @@ typedef struct _pco_common_data {
    bool robust_buffer_access;
    bool null_descriptor;
    bool image_2d_view_of_3d;
+   bool sampler_2d_view_of_3d;
    bool image_sliced_view_of_3d;
    bool multiview;
 } pco_common_data;

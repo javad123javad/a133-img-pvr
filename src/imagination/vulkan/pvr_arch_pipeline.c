@@ -2741,6 +2741,23 @@ pvr_preprocess_shader_data(pco_data *data,
          data->fs.meta_present.color_write_enable = true;
       }
 
+      /* Only check these in the shader if they're dynamic or have an effect. */
+      data->fs.meta_present.alpha_to_one =
+         !state->ms || state->ms->alpha_to_one_enable ||
+         BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_ALPHA_TO_ONE_ENABLE);
+
+      data->fs.meta_present.alpha_to_coverage =
+         !state->ms || state->ms->alpha_to_coverage_enable ||
+         BITSET_TEST(state->dynamic,
+                     MESA_VK_DYNAMIC_MS_ALPHA_TO_COVERAGE_ENABLE);
+
+      data->fs.meta_present.sample_mask =
+         !state->ms ||
+         state->ms->rasterization_samples != VK_SAMPLE_COUNT_1_BIT ||
+         !(state->ms->sample_mask & 1U) ||
+         BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_SAMPLE_MASK) ||
+         BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES);
+
       if (state->ms)
          nir->info.fs.uses_sample_shading |= state->ms->sample_shading_enable;
 
@@ -2834,6 +2851,9 @@ static void pvr_early_init_shader_data(pco_data *data,
 
    data->common.image_2d_view_of_3d =
       device->vk.enabled_features.image2DViewOf3D;
+
+   data->common.sampler_2d_view_of_3d =
+      device->vk.enabled_features.sampler2DViewOf3D;
 
    data->common.image_sliced_view_of_3d =
       device->vk.enabled_features.imageSlicedViewOf3D;

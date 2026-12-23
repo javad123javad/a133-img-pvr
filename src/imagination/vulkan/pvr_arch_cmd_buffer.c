@@ -3208,7 +3208,7 @@ pvr_cmd_push_descriptor_set(struct pvr_cmd_buffer *cmd_buffer,
 
    desc_state->sets[info->set] = &push_set->instantiate_set;
    PVR_PER_ARCH(push_descriptor_set_update)(push_set, layout, info->descriptorWriteCount,
-                                            info->pDescriptorWrites, &device->pdevice->dev_info);
+                                            info->pDescriptorWrites, device);
 }
 
 static void
@@ -3232,7 +3232,7 @@ pvr_cmd_push_descriptor_set_template(struct pvr_cmd_buffer *cmd_buffer,
    desc_state->sets[info->set] = &push_set->instantiate_set;
 
    PVR_PER_ARCH(push_descriptor_set_update_template)(push_set, layout, info,
-                                                     &device->pdevice->dev_info);
+                                                     device);
 }
 
 void PVR_PER_ARCH(CmdPushDescriptorSet2KHR)(VkCommandBuffer commandBuffer,
