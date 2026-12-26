@@ -37,8 +37,14 @@
 #include "util/timespec.h"
 #include "vk_alloc.h"
 #include "vk_log.h"
+#include "util/u_atomic.h"
 #include "vk_sync.h"
 #include "vk_util.h"
+
+/* A sync file that is known to have signaled, or -1 while there is none. It is
+ * handed out for syncs that are signaled but have no fence of their own.
+ */
+static int signaled_fd = -1;
 
 static VkResult pvr_srv_sync_init(struct vk_device *device,
                                   struct vk_sync *sync,
@@ -145,6 +151,11 @@ static VkResult pvr_srv_sync_get_status(struct vk_sync *wait,
          return vk_error(NULL, VK_ERROR_DEVICE_LOST);
    }
 
+   /* Keep the first one that signaled; it is never closed. */
+   if (p_atomic_read(&signaled_fd) == -1 &&
+       p_atomic_cmpxchg(&signaled_fd, -1, srv_sync->fd) == -1)
+      srv_sync->fd = -1;
+
    pvr_set_sync_state(srv_sync, true);
 
    return VK_SUCCESS;
@@ -233,14 +244,18 @@ static VkResult pvr_srv_sync_export_sync_file(struct vk_device *device,
    struct pvr_srv_sync *srv_sync = to_srv_sync(sync);
    int fd;
 
-   /* XCLIPSE: DDK 1.11 cannot make software fences; a signaled sync with no fence exports as
-    * -1, which every sync file consumer treats as already signaled. */
-   if (srv_sync->fd < 0) {
+   /* DDK 1.11 cannot make software fences. -1 is a valid "already signaled" in
+    * Vulkan, but eglDupNativeFenceFDANDROID() has to fail with it and Chromium
+    * aborts then. So use a fence that has signaled; -1 is only left while no
+    * fence was ever waited for.
+    */
+   fd = srv_sync->fd >= 0 ? srv_sync->fd : p_atomic_read(&signaled_fd);
+   if (fd < 0) {
       *sync_file = -1;
       return VK_SUCCESS;
    }
 
-   fd = os_dupfd_cloexec(srv_sync->fd);
+   fd = os_dupfd_cloexec(fd);
    if (fd < 0)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
